@@ -167,17 +167,38 @@ export function extractSlabs(nodes: NodesRecord, levelId: string): SlabSlice[] {
 /** Ordered level ids (bottom → top) with their storey heights. */
 export function extractLevels(
   nodes: NodesRecord,
-): { id: string; level: number; height: number }[] {
-  const levels: { id: string; level: number; height: number }[] = []
+): { id: string; level: number; height: number; baseElevation: number }[] {
+  const levels: { id: string; level: number; height: number; baseElevation: number }[] = []
   for (const node of Object.values(nodes)) {
     if (node.type !== 'level') continue
     levels.push({
       id: String(node.id ?? ''),
       level: num(node.level, 0),
       height: num(node.height, 2.7),
+      // Per-storey offset the host stacks ON TOP of the heights below it;
+      // usually 0, but a split-level or a raised roof storey sets it.
+      baseElevation: num(node.baseElevation, 0),
     })
   }
   return levels.sort((a, b) => a.level - b.level)
+}
+
+/**
+ * Base elevation of a storey: each level's own `baseElevation` stacked on the
+ * running sum of the heights below it — the same prefix sum the host's storey
+ * service walks, so anything positioned with it lands where the scene renders.
+ */
+export function levelBaseElevation(
+  levels: readonly { id: string; height: number; baseElevation: number }[],
+  levelId: string,
+): number {
+  let y = 0
+  for (const level of levels) {
+    y += level.baseElevation
+    if (level.id === levelId) return y
+    y += level.height
+  }
+  return 0
 }
 
 const ROOM_PATTERNS: [RegExp, RoomSlice['category']][] = [

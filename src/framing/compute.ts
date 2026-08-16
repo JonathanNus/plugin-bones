@@ -8,7 +8,13 @@
 import { DEFAULT_SPEC, type FramingSpec } from '../core/spec'
 import type { Fixture, Member, WallSlice } from '../core/types'
 import { inches } from '../core/units'
-import { extractLevels, extractRooms, extractSlabs, extractWalls } from '../core/wall-model'
+import {
+  extractLevels,
+  extractRooms,
+  extractSlabs,
+  extractWalls,
+  levelBaseElevation,
+} from '../core/wall-model'
 import { cmuWalls } from '../engines/cmu'
 import { layoutWallLayers } from '../engines/wall-layers'
 import { layoutElectrical, routeWiring } from '../engines/electrical'
@@ -225,10 +231,28 @@ function computeLevelUncached(
     // was dead unless the bones node sat on the roof level itself).
     let roofs = extractRoofs(nodes, levelId)
     if (roofs.length === 0) {
+      const here = levelBaseElevation(levels, levelId)
       for (const other of levels) {
         if (other.id === levelId) continue
-        roofs = extractRoofs(nodes, other.id)
-        if (roofs.length > 0) break
+        const found = extractRoofs(nodes, other.id)
+        if (found.length === 0) continue
+        // `extractRoofs` composes transforms only up to the level it was
+        // asked about, so these are LOCAL to that level — but members render
+        // in THIS level's frame. Without the storey delta a roof one level up
+        // frames a full storey low, sunk into this level's floor.
+        const dy = levelBaseElevation(levels, other.id) - here
+        roofs =
+          dy === 0
+            ? found
+            : found.map((roof) => ({
+                ...roof,
+                position: [roof.position[0], roof.position[1] + dy, roof.position[2]] as [
+                  number,
+                  number,
+                  number,
+                ],
+              }))
+        break
       }
     }
     members.push(...frameRoofs(roofs, activeWalls, spec))
